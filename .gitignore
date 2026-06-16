@@ -1,0 +1,32 @@
+# Secrets and auth
+.env
+.env.*
+!.env.example
+.codex/
+auth.json
+*token*
+*secret*
+
+# Local generated data
+PLAN.md
+docs/implementation-progress.md
+assets/
+runs/
+workspace/
+outputs/
+logs/
+*.log
+tmp/
+temp/
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.vite/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
