@@ -4,7 +4,11 @@ import {
   Activity,
   BriefcaseBusiness,
   CircleStop,
+  Clipboard,
   Crown,
+  FileText,
+  FolderOpen,
+  Save,
   Play,
   RotateCcw,
   Settings,
@@ -130,6 +134,13 @@ function App() {
   const [selectedRound, setSelectedRound] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [continuing, setContinuing] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [filePreview, setFilePreview] = useState(null);
+  const [fileLoading, setFileLoading] = useState(false);
+  const [fileNotice, setFileNotice] = useState("");
+  const [fileTree, setFileTree] = useState([]);
+  const [projectNotes, setProjectNotes] = useState("");
+  const [notesStatus, setNotesStatus] = useState("");
 
   const runnableAgents = useMemo(
     () => agents.filter((agent) => ["pm", "developer", "reviewer"].includes(agent.id)),
@@ -169,6 +180,7 @@ function App() {
   );
   const visibleMessages = messages.slice(-80);
   const selectedTargetIds = target === "team" ? ["team"] : [target];
+  const canRetryRound = Boolean(activeRun && selectedRoundData && !isRunActive);
 
   function targetLabel(targetAgentIds = ["team"]) {
     if (targetAgentIds.includes("team")) return "팀 전체";
@@ -251,6 +263,36 @@ function App() {
     setSelectedRound(activeRun.round || rounds.at(-1)?.round || 1);
   }, [activeRun?.runId, activeRun?.round]);
 
+  useEffect(() => {
+    setFilePreview(null);
+    setFileNotice("");
+  }, [activeRun?.runId, selectedRoundData?.round]);
+
+  useEffect(() => {
+    if (!activeRun?.runId) {
+      setFileTree([]);
+      return;
+    }
+
+    fetch(`/api/runs/${activeRun.runId}/tree`)
+      .then((res) => res.json())
+      .then((data) => setFileTree(data.tree || []))
+      .catch(() => setFileTree([]));
+  }, [activeRun?.runId, activeRun?.updatedAt]);
+
+  useEffect(() => {
+    if (!activeRun?.runId) {
+      setProjectNotes("");
+      setNotesStatus("");
+      return;
+    }
+
+    fetch(`/api/runs/${activeRun.runId}/notes`)
+      .then((res) => res.json())
+      .then((data) => setProjectNotes(data.notes || ""))
+      .catch(() => setProjectNotes(""));
+  }, [activeRun?.runId]);
+
   function updateAgent(id, field, value) {
     setAgents((items) =>
       items.map((agent) => (agent.id === id ? { ...agent, [field]: value } : agent))
@@ -321,6 +363,116 @@ function App() {
     }
   }
 
+  async function retrySelectedRound(targetAgentIds) {
+    if (!activeRun || !selectedRoundData) return;
+    setRetrying(true);
+    try {
+      const res = await fetch(`/api/runs/${activeRun.runId}/retry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          round: selectedRoundData.round,
+          agents: runnableAgents,
+          targetAgentIds
+        })
+      });
+      const run = await res.json();
+      if (!res.ok) throw new Error(run.error || "재실행 실패");
+      setActiveRun(run);
+      setRuns((items) => [run, ...items.filter((item) => item.runId !== run.runId)]);
+      setSelectedRound(run.round || 1);
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  async function previewFile(file) {
+    if (!activeRun || !file?.path) return;
+    setFileNotice("");
+    if (file.status === "deleted") {
+      setFilePreview({
+        path: file.path,
+        status: "deleted",
+        message: "삭제된 파일이라 미리볼 수 없습니다."
+      });
+      return;
+    }
+
+    setFileLoading(true);
+    try {
+      const res = await fetch(`/api/runs/${activeRun.runId}/files?path=${encodeURIComponent(file.path)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "파일을 읽지 못했습니다.");
+      setFilePreview(data);
+    } catch (error) {
+      setFilePreview({
+        path: file.path,
+        error: error.message
+      });
+    } finally {
+      setFileLoading(false);
+    }
+  }
+
+  function insertFileReference(filePath = filePreview?.path) {
+    if (!filePath) return;
+    const line = `\n\n참조 파일: ${filePath}\n`;
+    if (activeRun) {
+      setFollowUpRequest((value) => `${value}${line}`);
+    } else {
+      setRequest((value) => `${value}${line}`);
+    }
+  }
+
+  async function saveProjectNotes() {
+    if (!activeRun) return;
+    setNotesStatus("저장 중...");
+    try {
+      const res = await fetch(`/api/runs/${activeRun.runId}/notes`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: projectNotes })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "메모 저장 실패");
+      setNotesStatus("저장됨");
+      fetch(`/api/runs/${activeRun.runId}/tree`)
+        .then((treeRes) => treeRes.json())
+        .then((treeData) => setFileTree(treeData.tree || []))
+        .catch(() => {});
+    } catch (error) {
+      setNotesStatus(error.message);
+    }
+  }
+
+  async function copyFilePath() {
+    if (!filePreview?.absolutePath && !filePreview?.path) return;
+    const value = filePreview.absolutePath || filePreview.path;
+    try {
+      await navigator.clipboard.writeText(value);
+      setFileNotice("경로를 복사했습니다.");
+    } catch {
+      setFileNotice(value);
+    }
+  }
+
+  async function openFileLocation() {
+    if (!activeRun || !filePreview?.path) return;
+    setFileNotice("");
+    try {
+      const res = await fetch(`/api/runs/${activeRun.runId}/open-file-location`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: filePreview.path })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "파일 위치를 열지 못했습니다.");
+      setFileNotice("파일 위치를 열었습니다.");
+    } catch (error) {
+      setFileNotice(error.message);
+    }
+  }
+
   async function stopRun() {
     if (!activeRun) return;
     await fetch(`/api/runs/${activeRun.runId}/stop`, { method: "POST" });
@@ -331,6 +483,27 @@ function App() {
       ? { id: "boss", name: "Boss", avatar: bossAvatar }
       : runnableAgents.find((agent) => agent.id === avatarModal);
   const editingInstruction = runnableAgents.find((agent) => agent.id === instructionModal);
+
+  function renderTree(nodes, depth = 0) {
+    return nodes.map((node) => (
+      <div className="tree-node" key={node.path} style={{ "--depth": depth }}>
+        {node.type === "directory" ? (
+          <>
+            <div className="tree-directory">
+              <FolderOpen size={13} />
+              <span>{node.name}</span>
+            </div>
+            {node.children?.length ? renderTree(node.children, depth + 1) : null}
+          </>
+        ) : (
+          <button className="tree-file" onClick={() => previewFile(node)} type="button">
+            <FileText size={13} />
+            <span>{node.name}</span>
+          </button>
+        )}
+      </div>
+    ));
+  }
 
   return (
     <main className="office-app">
@@ -481,19 +654,91 @@ function App() {
                 <p>{targetLabel(selectedRoundData?.targetAgentIds || ["team"])}</p>
               </div>
             </div>
+            {selectedRoundData?.errorMessage ? (
+              <div className="round-error">
+                <b>실패/중지 원인</b>
+                <p>
+                  {selectedRoundData.failedAgentId ? `${selectedRoundData.failedAgentId}: ` : ""}
+                  {selectedRoundData.errorMessage}
+                </p>
+              </div>
+            ) : null}
+            {activeRun ? (
+              <div className="run-controls">
+                <button
+                  className="secondary"
+                  disabled={!canRetryRound || retrying}
+                  onClick={() => retrySelectedRound(selectedRoundData?.targetAgentIds || ["team"])}
+                  type="button"
+                >
+                  <RotateCcw size={15} />
+                  선택 라운드 재시도
+                </button>
+                <button
+                  className="secondary"
+                  disabled={!canRetryRound || retrying}
+                  onClick={() => retrySelectedRound(selectedTargetIds)}
+                  type="button"
+                >
+                  {target === "team" ? "팀 전체 다시 실행" : `${targetLabel(selectedTargetIds)}만 재실행`}
+                </button>
+              </div>
+            ) : null}
             <pre>{selectedRoundData?.finalResult || activeRun?.finalResult || "완료된 실행 결과가 여기에 표시됩니다."}</pre>
             <div className="file-list">
               <b>변경 파일</b>
               {selectedRoundData?.changedFiles?.length ? (
                 selectedRoundData.changedFiles.map((file) => (
-                  <div className="file-row" key={`${file.status}-${file.path}`}>
+                  <button
+                    className={`file-row ${filePreview?.path === file.path ? "selected" : ""}`}
+                    key={`${file.status}-${file.path}`}
+                    onClick={() => previewFile(file)}
+                    type="button"
+                  >
                     <span>{fileStatusLabel[file.status] || file.status}</span>
                     <code>{file.path}</code>
-                  </div>
+                  </button>
                 ))
               ) : (
                 <p className="empty-light">기록된 변경 파일이 없습니다.</p>
               )}
+            </div>
+            <div className="file-preview">
+              <div className="file-preview-head">
+                <b>
+                  <FileText size={14} />
+                  파일 미리보기
+                </b>
+                <div>
+                  <button className="secondary" disabled={!filePreview} onClick={copyFilePath} type="button">
+                    <Clipboard size={14} />
+                    경로 복사
+                  </button>
+                  <button className="secondary" disabled={!filePreview?.path} onClick={openFileLocation} type="button">
+                    <FolderOpen size={14} />
+                    위치 열기
+                  </button>
+                  <button className="secondary" disabled={!filePreview?.path} onClick={() => insertFileReference()} type="button">
+                    참조 삽입
+                  </button>
+                </div>
+              </div>
+              {fileLoading ? (
+                <p className="empty-light">파일을 읽는 중입니다.</p>
+              ) : filePreview?.content !== undefined ? (
+                <pre>{filePreview.content}</pre>
+              ) : filePreview?.tooLarge ? (
+                <p className="empty-light">
+                  파일이 너무 큽니다. {filePreview.size?.toLocaleString()} bytes, 최대 {filePreview.maxPreviewBytes?.toLocaleString()} bytes까지 미리볼 수 있습니다.
+                </p>
+              ) : filePreview?.binary ? (
+                <p className="empty-light">바이너리 파일이라 앱 안에서 미리볼 수 없습니다.</p>
+              ) : filePreview?.message || filePreview?.error ? (
+                <p className="empty-light">{filePreview.message || filePreview.error}</p>
+              ) : (
+                <p className="empty-light">변경 파일을 클릭하면 내용이 표시됩니다.</p>
+              )}
+              {fileNotice ? <p className="file-notice">{fileNotice}</p> : null}
             </div>
             <div className="artifact-path">{activeRun?.workspacePath || "workspace 경로 대기 중"}</div>
           </div>
@@ -529,6 +774,38 @@ function App() {
                 {agent.name}
               </button>
             ))}
+          </div>
+        </section>
+
+        <section className="project-context">
+          <h2>
+            <FileText size={16} />
+            프로젝트 컨텍스트
+          </h2>
+          <label>
+            프로젝트 메모
+            <textarea
+              disabled={!activeRun}
+              onChange={(event) => setProjectNotes(event.target.value)}
+              placeholder="프로젝트 목적, 주의사항, 금지사항을 적어두면 다음 실행부터 에이전트 프롬프트에 포함됩니다."
+              rows={5}
+              value={projectNotes}
+            />
+          </label>
+          <div className="context-actions">
+            <button className="secondary" disabled={!activeRun} onClick={saveProjectNotes} type="button">
+              <Save size={14} />
+              메모 저장
+            </button>
+            <span>{notesStatus}</span>
+          </div>
+          <div className="file-tree">
+            <b>파일 트리</b>
+            {activeRun ? (
+              fileTree.length ? renderTree(fileTree) : <p className="empty-light">파일이 없습니다.</p>
+            ) : (
+              <p className="empty-light">프로젝트를 선택하면 파일 트리가 표시됩니다.</p>
+            )}
           </div>
         </section>
 

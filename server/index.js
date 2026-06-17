@@ -1,4 +1,5 @@
 import express from "express";
+import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ const controllers = new Map();
 const runQueues = new Map();
 const activeRuns = new Map();
 const allowedRuntimeAgents = new Set(["pm", "developer", "reviewer"]);
+const maxPreviewBytes = 512 * 1024;
 
 app.use(express.json({ limit: "1mb" }));
 
@@ -35,6 +37,53 @@ function sendEvent(runIdValue, event) {
   for (const res of clients.get(runIdValue) || []) {
     res.write(payload);
   }
+}
+
+function isProbablyText(buffer) {
+  if (buffer.includes(0)) return false;
+  const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
+  let suspicious = 0;
+  for (const byte of sample) {
+    if (byte < 7 || (byte > 14 && byte < 32)) suspicious += 1;
+  }
+  return sample.length === 0 || suspicious / sample.length < 0.08;
+}
+
+async function resolveWorkspaceFile(runIdValue, relativePath) {
+  const run = activeRuns.get(runIdValue) || (await readRun(runIdValue));
+  const requestedPath = String(relativePath || "").replaceAll("\\", "/");
+  if (!requestedPath || path.isAbsolute(requestedPath)) {
+    const error = new Error("valid relative file path is required");
+    error.status = 400;
+    throw error;
+  }
+
+  const workspacePath = path.resolve(run.workspacePath);
+  const filePath = path.resolve(workspacePath, requestedPath);
+  const insideWorkspace = filePath === workspacePath || filePath.startsWith(`${workspacePath}${path.sep}`);
+  if (!insideWorkspace) {
+    const error = new Error("file path escapes workspace");
+    error.status = 403;
+    throw error;
+  }
+
+  return { run, workspacePath, filePath, relativePath: requestedPath };
+}
+
+function openFileLocation(filePath) {
+  const args =
+    process.platform === "win32"
+      ? ["/select,", filePath]
+      : process.platform === "darwin"
+        ? ["-R", filePath]
+        : [path.dirname(filePath)];
+  const command = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { windowsHide: true }, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
 }
 
 async function patchRun(runIdValue, mutator) {
@@ -125,6 +174,60 @@ async function workspaceSnapshot(workspacePath) {
   return files;
 }
 
+async function workspaceTree(workspacePath) {
+  async function walk(dir, depth = 0) {
+    if (depth > 8) return [];
+    const entries = await readdir(dir, { withFileTypes: true });
+    const nodes = [];
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      const relativePath = path.relative(workspacePath, fullPath).replaceAll(path.sep, "/");
+      if (relativePath.startsWith(".git/") || relativePath === ".git") continue;
+      if (entry.name.startsWith(".zozincompany-")) continue;
+
+      if (entry.isDirectory()) {
+        nodes.push({
+          type: "directory",
+          name: entry.name,
+          path: relativePath,
+          children: await walk(fullPath, depth + 1)
+        });
+        continue;
+      }
+
+      if (entry.isFile()) {
+        const info = await stat(fullPath);
+        nodes.push({
+          type: "file",
+          name: entry.name,
+          path: relativePath,
+          size: info.size,
+          mtimeMs: Math.round(info.mtimeMs)
+        });
+      }
+    }
+    return nodes.sort((a, b) => {
+      if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  return walk(workspacePath);
+}
+
+function flattenTree(nodes, limit = 80) {
+  const lines = [];
+  function visit(items, prefix = "") {
+    for (const item of items) {
+      if (lines.length >= limit) return;
+      lines.push(`${prefix}${item.type === "directory" ? "dir " : "file"} ${item.path}`);
+      if (item.children) visit(item.children, `${prefix}  `);
+    }
+  }
+  visit(nodes);
+  return lines.join("\n");
+}
+
 function diffSnapshots(before, after) {
   const changed = [];
   for (const [filePath, next] of after.entries()) {
@@ -178,6 +281,8 @@ function agentPrompt(agent, run, previousOutput) {
     .map((item, index) => `${index + 1}. [${item.type}] ${item.content}`)
     .join("\n");
   const currentRequest = run.currentRequest || run.request;
+  const projectNotes = String(run.projectNotes || "").trim();
+  const projectFileList = String(run.projectFileList || "").trim();
 
   const base = [
     `You are ${agent.name} in zozincompany.`,
@@ -188,6 +293,8 @@ function agentPrompt(agent, run, previousOutput) {
     `Current user request:\n${currentRequest}`,
     `Request history:\n${requestHistory}`,
     `Workspace path: ${run.workspacePath}`,
+    `Project notes:\n${projectNotes || "(none)"}`,
+    `Current workspace file list:\n${projectFileList || "(not available)"}`,
     `Previous final result:\n${run.previousFinalResult || "(none)"}`
   ];
 
@@ -222,6 +329,7 @@ async function executeRun(runIdValue) {
   const adapter = new CodexAdapter({ emit });
   let previousOutput = "";
   let beforeSnapshot = new Map();
+  let runningAgentId = null;
 
   try {
     await patchRun(runIdValue, (run) => {
@@ -244,8 +352,14 @@ async function executeRun(runIdValue) {
 
     const run = activeRuns.get(runIdValue) || (await readRun(runIdValue));
     beforeSnapshot = await workspaceSnapshot(run.workspacePath);
+    const tree = await workspaceTree(run.workspacePath);
+    run.projectFileList = flattenTree(tree);
+    await patchRun(runIdValue, (current) => {
+      current.projectFileList = run.projectFileList;
+    });
     for (const agent of run.agents.filter((item) => item.enabled && item.runtimeEnabled)) {
       if (controller.signal.aborted) throw new Error("Run stopped by user.");
+      runningAgentId = agent.id;
 
       await patchRun(runIdValue, (current) => {
         current.status =
@@ -275,6 +389,7 @@ async function executeRun(runIdValue) {
           usage: turn.usage
         });
       });
+      runningAgentId = null;
     }
 
     const finalRun = activeRuns.get(runIdValue) || (await readRun(runIdValue));
@@ -299,7 +414,9 @@ async function executeRun(runIdValue) {
       run.status = stopped ? "stopped" : "failed";
       updateCurrentRound(run, {
         status: run.status,
-        completedAt: now()
+        completedAt: now(),
+        errorMessage: stopped ? "사용자가 실행을 중지했습니다." : error.message,
+        failedAgentId: runningAgentId
       });
       run.agents = run.agents.map((agent) =>
         agent.status === "running" ? { ...agent, status: stopped ? "stopped" : "failed" } : agent
@@ -341,6 +458,117 @@ app.get("/api/runs/:runId", async (req, res) => {
   res.json(activeRuns.get(req.params.runId) || (await readRun(req.params.runId)));
 });
 
+app.get("/api/runs/:runId/files", async (req, res) => {
+  try {
+    const resolved = await resolveWorkspaceFile(req.params.runId, req.query.path);
+    const info = await stat(resolved.filePath).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+
+    if (!info) {
+      res.status(404).json({
+        error: "file not found",
+        path: resolved.relativePath,
+        absolutePath: resolved.filePath
+      });
+      return;
+    }
+
+    if (!info.isFile()) {
+      res.status(400).json({ error: "path is not a file", path: resolved.relativePath });
+      return;
+    }
+
+    if (info.size > maxPreviewBytes) {
+      res.json({
+        path: resolved.relativePath,
+        absolutePath: resolved.filePath,
+        size: info.size,
+        tooLarge: true,
+        maxPreviewBytes
+      });
+      return;
+    }
+
+    const buffer = await readFile(resolved.filePath);
+    if (!isProbablyText(buffer)) {
+      res.json({
+        path: resolved.relativePath,
+        absolutePath: resolved.filePath,
+        size: info.size,
+        binary: true
+      });
+      return;
+    }
+
+    res.json({
+      path: resolved.relativePath,
+      absolutePath: resolved.filePath,
+      size: info.size,
+      encoding: "utf8",
+      content: buffer.toString("utf8")
+    });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+app.get("/api/runs/:runId/tree", async (req, res) => {
+  try {
+    const run = activeRuns.get(req.params.runId) || (await readRun(req.params.runId));
+    res.json({
+      runId: run.runId,
+      workspacePath: run.workspacePath,
+      tree: await workspaceTree(run.workspacePath)
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get("/api/runs/:runId/notes", async (req, res) => {
+  try {
+    const run = activeRuns.get(req.params.runId) || (await readRun(req.params.runId));
+    res.json({
+      runId: run.runId,
+      notes: run.projectNotes || ""
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put("/api/runs/:runId/notes", async (req, res) => {
+  try {
+    const notes = String(req.body.notes || "").slice(0, 20000);
+    const run = await patchRun(req.params.runId, (current) => {
+      current.projectNotes = notes;
+    });
+    await writeFile(path.join(run.workspacePath, "PROJECT.md"), notes || "# Project notes\n", "utf8");
+    res.json({ runId: run.runId, notes });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post("/api/runs/:runId/open-file-location", async (req, res) => {
+  try {
+    const resolved = await resolveWorkspaceFile(req.params.runId, req.body.path);
+    const targetPath = (await stat(resolved.filePath).catch(() => null))
+      ? resolved.filePath
+      : path.dirname(resolved.filePath);
+    await openFileLocation(targetPath);
+    res.json({
+      ok: true,
+      path: resolved.relativePath,
+      absolutePath: resolved.filePath
+    });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
 app.get("/api/runs/:runId/events", async (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -379,6 +607,7 @@ app.post("/api/runs", async (req, res) => {
     `# ${projectTitle}\n\n${request}\n`,
     "utf8"
   );
+  await writeFile(path.join(workspacePath, "PROJECT.md"), "# Project notes\n", "utf8");
 
   const run = {
     runId: id,
@@ -401,6 +630,8 @@ app.post("/api/runs", async (req, res) => {
       }
     ],
     targetAgentIds,
+    projectNotes: "",
+    projectFileList: "",
     round: 1,
     status: "created",
     workspacePath,
@@ -464,6 +695,75 @@ app.post("/api/runs/:runId/continue", async (req, res) => {
     run.artifacts = [];
     run.agents = runnableAgentsFrom(agentsSource, targetAgentIds);
     appendMessage(run, "user", "message", request, { round: run.round, targetAgentIds });
+  });
+
+  res.json(nextRun);
+  executeRun(req.params.runId);
+});
+
+app.post("/api/runs/:runId/retry", async (req, res) => {
+  if (controllers.has(req.params.runId)) {
+    res.status(409).json({ error: "run is already active" });
+    return;
+  }
+
+  const sourceRoundNumber = Number(req.body.round || 0);
+  const configuredAgents = Array.isArray(req.body.agents) ? req.body.agents : null;
+  const nextRun = await patchRun(req.params.runId, (run) => {
+    const rounds = Array.isArray(run.rounds) ? run.rounds : [];
+    const sourceRound =
+      rounds.find((round) => round.round === sourceRoundNumber) ||
+      rounds.at(-1) || {
+        round: run.round || 1,
+        request: run.currentRequest || run.request,
+        targetAgentIds: run.targetAgentIds || ["team"]
+      };
+    const targetAgentIds = Array.isArray(req.body.targetAgentIds)
+      ? req.body.targetAgentIds
+      : sourceRound.targetAgentIds || ["team"];
+    const request = String(req.body.request || sourceRound.request || run.currentRequest || run.request).trim();
+    const agentsSource = configuredAgents || run.agents;
+
+    run.previousFinalResult = run.finalResult || "";
+    run.currentRequest = request;
+    run.requests = [
+      ...(run.requests || [{ type: "initial", content: run.request, timestamp: run.createdAt }]),
+      {
+        type: "retry",
+        content: request,
+        timestamp: now(),
+        sourceRound: sourceRound.round,
+        targetAgentIds
+      }
+    ];
+    run.round = (run.round || 1) + 1;
+    run.rounds = [
+      ...rounds,
+      {
+        round: run.round,
+        type: "retry",
+        request,
+        sourceRound: sourceRound.round,
+        targetAgentIds,
+        status: "created",
+        startedAt: now(),
+        completedAt: null,
+        agentOutputs: [],
+        changedFiles: [],
+        finalResult: ""
+      }
+    ];
+    run.targetAgentIds = targetAgentIds;
+    run.status = "created";
+    run.finalResult = "";
+    run.artifacts = [];
+    run.agents = runnableAgentsFrom(agentsSource, targetAgentIds);
+    appendMessage(run, "user", "message", request, {
+      round: run.round,
+      targetAgentIds,
+      sourceRound: sourceRound.round,
+      retry: true
+    });
   });
 
   res.json(nextRun);

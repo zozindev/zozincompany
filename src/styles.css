@@ -531,6 +531,35 @@ label {
   white-space: pre-wrap;
 }
 
+.round-error {
+  background: #fff1ee;
+  border: 1px solid #e5aaa0;
+  border-radius: 7px;
+  color: #71332b;
+  margin-top: 10px;
+  padding: 10px;
+}
+
+.round-error b {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+
+.round-error p {
+  font-size: 12px;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.run-controls {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 10px;
+}
+
 .file-list {
   border-top: 1px solid #e2e7de;
   display: grid;
@@ -541,9 +570,21 @@ label {
 
 .file-row {
   align-items: center;
+  background: transparent;
+  border: 0;
   display: grid;
   gap: 8px;
   grid-template-columns: 42px minmax(0, 1fr);
+  justify-content: stretch;
+  min-height: 0;
+  padding: 0;
+  text-align: left;
+  width: 100%;
+}
+
+.file-row.selected code {
+  border-color: #236b4e;
+  box-shadow: inset 0 0 0 1px #236b4e;
 }
 
 .file-row span {
@@ -564,6 +605,54 @@ label {
   padding: 5px 7px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.file-preview {
+  border-top: 1px solid #e2e7de;
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.file-preview-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.file-preview-head b {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.file-preview-head div {
+  display: flex;
+  gap: 6px;
+}
+
+.file-preview-head button {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 6px 8px;
+}
+
+.file-preview pre {
+  background: #111810;
+  border-color: #263027;
+  color: #e9eee5;
+  margin: 0;
+  max-height: 220px;
+}
+
+.file-notice {
+  color: #637060;
+  font-size: 12px;
+  margin: 0;
+  word-break: break-word;
 }
 
 .empty-light {
@@ -614,9 +703,90 @@ label {
 
 .target-panel,
 .settings-panel,
-.run-history {
+.run-history,
+.project-context {
   display: grid;
   gap: 12px;
+}
+
+.project-context h2 {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  margin: 0;
+}
+
+.context-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.context-actions button {
+  min-height: 34px;
+}
+
+.context-actions span {
+  color: #637060;
+  font-size: 12px;
+}
+
+.file-tree {
+  background: #f8faf6;
+  border: 1px solid #e0e5dc;
+  border-radius: 7px;
+  display: grid;
+  gap: 5px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+}
+
+.file-tree b {
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.tree-node {
+  display: grid;
+  gap: 4px;
+}
+
+.tree-directory,
+.tree-file {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  justify-content: flex-start;
+  min-height: 28px;
+  min-width: 0;
+  padding: 4px 6px;
+  padding-left: calc(6px + (var(--depth) * 12px));
+}
+
+.tree-directory {
+  color: #4f5a4b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.tree-file {
+  background: transparent;
+  border-radius: 5px;
+  color: #263027;
+  font-size: 12px;
+}
+
+.tree-file:hover {
+  background: #eef1eb;
+}
+
+.tree-directory span,
+.tree-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .target-grid {

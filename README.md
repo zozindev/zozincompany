@@ -28,6 +28,16 @@ The runtime is intentionally limited to these three agents for the MVP. `config/
 - Multi-round project history.
 - Round-level logs, request text, target agent list, final result, and changed files.
 - Workspace file snapshot comparison to detect added, modified, and deleted files.
+- Changed-file preview for text files.
+- Binary, deleted, and oversized-file preview safeguards.
+- File path copy and local file-location opening.
+- Project workspace file tree.
+- Project notes saved to run data and `PROJECT.md`.
+- Project notes and current workspace file list included in agent prompts.
+- File reference insertion into follow-up requests.
+- Failed/stopped round error display.
+- Retry selected rounds as new rounds.
+- Re-run the currently selected target agent or team for an existing round.
 - Per-agent `model` setting.
 - Per-agent `reasoningEffort` setting.
 - Per-agent instruction editing through the UI.
@@ -44,7 +54,7 @@ The runtime is intentionally limited to these three agents for the MVP. `config/
 - Real-time remaining ChatGPT/Codex plan quota.
 - Full Codex app-server turn execution.
 - Automatic reviewer-to-developer retry loop.
-- File preview/opening inside the app.
+- Durable request queue while another run is active.
 - Additional runtime roles beyond PM, Developer, and Reviewer.
 
 ## Requirements
@@ -105,6 +115,10 @@ npm run build
 6. Watch logs and results in the lower panels.
 7. Add follow-up instructions to continue the same project.
 8. Use the round tabs to inspect earlier requests, results, and changed files.
+9. Click changed files or file-tree entries to preview text content.
+10. Add project notes from **프로젝트 컨텍스트** so future rounds receive stable project context.
+11. Use **참조 삽입** to add a file path into the next follow-up request.
+12. Retry failed/stopped rounds or rerun the selected target from the round result panel.
 
 ## Agent Settings
 
@@ -142,6 +156,35 @@ The app preserves the default instruction from `config/agents.json` as `defaultP
 
 Custom instructions are stored locally in browser localStorage and are sent to the server when a project or follow-up run starts.
 
+## Project Context
+
+Each project workspace can maintain local context:
+
+- File tree from the run workspace.
+- Project notes edited in the UI.
+- `PROJECT.md` written into the workspace.
+- File references inserted into follow-up requests.
+
+Project notes and a compact workspace file list are included in the prompt for later agent turns. This helps PM, Developer, and Reviewer keep project-specific constraints in view across multiple rounds.
+
+## File Preview
+
+The app exposes text-file preview through a workspace-scoped API:
+
+```text
+GET /api/runs/:runId/files?path=...
+```
+
+Safeguards:
+
+- Absolute paths are rejected.
+- Path traversal outside the run workspace is rejected.
+- Binary files are not rendered as text.
+- Files larger than the preview limit are not returned inline.
+- Deleted files are shown as deleted instead of fetched.
+
+The UI can also copy a file path or ask the local OS to open the file location.
+
 ## Codex Integration
 
 Codex access is isolated in:
@@ -167,6 +210,12 @@ When running in development, local generated data is written under the project f
 - `workspace/`
 - `assets/`
 
+Project workspaces may contain:
+
+- `REQUEST.md`
+- `PROJECT.md`
+- Files generated or modified by Codex runs
+
 When running through Electron, generated data is written under the Electron app data directory.
 
 Generated local data is ignored by Git.
@@ -181,6 +230,7 @@ This app is intended for local desktop use only.
 - Do not point the app at folders you do not want local Codex to modify.
 - Long tasks, many agents, or high reasoning effort may consume ChatGPT/Codex plan limits quickly.
 - The usage panel shows tokens observed from local Codex run output. It is not a live remaining-plan quota.
+- File preview and file-location APIs are intended for local use only and are scoped to each run workspace.
 
 Ignored local data includes:
 
