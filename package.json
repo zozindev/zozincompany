@@ -1,28 +1,43 @@
 {
   "name": "zozincompany",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Unofficial local dashboard for orchestrating Codex workflows.",
-  "main": "electron/main.cjs",
+  "description": "Local-first virtual software company powered by Codex.",
+  "main": "dist/main/electron/main.js",
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "dev:client": "vite --host 127.0.0.1",
+    "dev:server": "node dist/main/server/index.js",
+    "build:main": "tsc -p tsconfig.node.json",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "build": "npm run build:main && vite build",
     "desktop": "npm run build && electron .",
-    "server": "node server/index.js",
-    "client": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "verify:desktop": "npm run build && electron dist/main/electron/verify.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^5.1.1",
     "express": "^5.2.1",
     "lucide-react": "^0.561.0",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
-    "typescript": "^5.9.3",
-    "vite": "^8.0.16"
+    "zod": "^4.3.6"
   },
   "devDependencies": {
-    "electron": "^39.2.7"
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.1",
+    "electron": "^39.2.7",
+    "jsdom": "^27.3.0",
+    "supertest": "^7.2.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.16",
+    "vitest": "^4.0.16"
   }
 }

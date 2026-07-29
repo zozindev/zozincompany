@@ -1,270 +1,77 @@
-# zozincompany
+# 조진컴퍼니
 
-zozincompany is an unofficial local desktop app for running a small Codex-powered software team on your own machine.
+조진컴퍼니는 로그인된 로컬 Codex CLI를 20명의 AI 소프트웨어 회사 직원으로 운영하는 개인용 Electron 앱입니다. API 키를 별도로 저장하지 않으며 서버는 `127.0.0.1`에만 바인딩됩니다.
 
-It does not use an OpenAI API key by default and does not use the OpenAI Agents SDK. It uses the local Codex login configured on the user's computer, so usage may count against that user's ChatGPT/Codex plan limits.
+## 구현 범위
 
-Do not expose this app to the public internet. It is designed for localhost desktop use only.
+- 경영·영업·PM·기획·개발·디자인·QA·DevOps·운영을 맡는 고정 직원 20명
+- 직원별 이름, 성격, 역할 지침, 모델, 추론 강도와 지속 대화 스레드
+- 회사·직원·프로젝트 범위의 분리된 기억
+- 실제 상태에 따라 회의실, 대표실, QA, 서버실로 이동하는 픽셀 사무실
+- 영업기회부터 제안, 계약, 요구분석, 개발, QA, 고객검수, 배포, 운영까지의 프로젝트 단계
+- 1:1 읽기 전용 대화, 개인별 독립 업무, 순차 협업 업무
+- 회사 전체 Codex 턴 최대 3개, 같은 프로젝트 쓰기 업무는 한 번에 1개
+- 업무카드 승인 후 등록 프로젝트 안에서만 쓰기
+- 민감 파일 읽기와 push·배포·외부 명령의 별도 승인
+- SQLite 기반 로컬 상태와 재시작 시 대기열 복구
+- 실제 `codex app-server --stdio` 연결
 
-## Current MVP
+## 요구사항
 
-zozincompany currently focuses on a three-agent workflow:
-
-- **PM**: turns the user request into requirements and developer instructions.
-- **Developer**: works inside the project workspace and creates or edits files.
-- **Reviewer**: reviews the result for bugs, missing work, security concerns, and verification gaps.
-
-The runtime is intentionally limited to these three agents for the MVP. `config/agents.json` is array-based so more roles can be added later.
-
-## Implemented Features
-
-- Local Electron desktop app.
-- Local Express server bound to `127.0.0.1`.
-- React/Vite dashboard.
-- Codex app-server probing before execution.
-- `codex exec` fallback for MVP turn execution.
-- Team-wide or individual-agent task targeting.
-- Project creation and follow-up requests.
-- Multi-round project history.
-- Round-level logs, request text, target agent list, final result, and changed files.
-- Workspace file snapshot comparison to detect added, modified, and deleted files.
-- Changed-file preview for text files.
-- Binary, deleted, and oversized-file preview safeguards.
-- File path copy and local file-location opening.
-- Project workspace file tree.
-- Project notes saved to run data and `PROJECT.md`.
-- Project notes and current workspace file list included in agent prompts.
-- File reference insertion into follow-up requests.
-- Failed/stopped round error display.
-- Retry selected rounds as new rounds.
-- Re-run the currently selected target agent or team for an existing round.
-- Per-agent `model` setting.
-- Per-agent `reasoningEffort` setting.
-- Per-agent instruction editing through the UI.
-- Default agent instructions shown and restorable.
-- Pixel office UI with PM, Developer, Reviewer NPCs.
-- Idle roaming animation and working desk state.
-- Pixel avatar customization for boss and agents.
-- Local observed token usage display.
-
-## Not Implemented Yet
-
-- Hosted web/SaaS deployment.
-- Multi-user authentication.
-- Real-time remaining ChatGPT/Codex plan quota.
-- Full Codex app-server turn execution.
-- Automatic reviewer-to-developer retry loop.
-- Durable request queue while another run is active.
-- Additional runtime roles beyond PM, Developer, and Reviewer.
-
-## Requirements
-
-- Windows, macOS, or Linux with Node.js 20 or newer.
-- Codex CLI installed locally.
-- A local Codex login using your own ChatGPT account.
-
-Check Codex locally:
+- Node.js 24 이상
+- 로컬 Codex CLI와 유효한 로그인
+- Windows에서는 PowerShell 정책에 따라 `codex.cmd`를 사용
 
 ```powershell
-codex.cmd --help
 codex.cmd login status
-codex.cmd app-server --help
+npm.cmd install
 ```
 
-On Windows PowerShell, use `codex.cmd` if `codex.ps1` is blocked by execution policy.
+네이티브 Windows에서는 Codex의 elevated sandbox를 사용합니다. Codex가 초기 설정을 요구하면 Codex 앱에서 `/setup-default-sandbox`를 한 번 실행하세요.
 
-## Install
+## 실행
+
+개발 모드:
 
 ```powershell
-npm install
+npm.cmd run dev
 ```
 
-## Run Desktop App
+데스크톱 앱:
 
 ```powershell
-npm run desktop
+npm.cmd run desktop
 ```
 
-This builds the React UI, starts the local server inside Electron, and opens the app window.
-
-## Development
+전체 검증:
 
 ```powershell
-npm run dev
+npm.cmd run check
+npm.cmd run verify:desktop
 ```
 
-The development server binds locally:
+`verify:desktop`은 실제 Electron Chromium으로 화면을 열어 20명 렌더링, 빈 화면, 오류 오버레이, 콘솔 오류를 검사하고 `tmp/desktop-verification.png`를 남깁니다.
 
-```text
-http://127.0.0.1:4317
-```
+## 기본 사용 흐름
 
-## Build
+1. **프로젝트**에서 기존 로컬 폴더를 등록합니다.
+2. 사무실에서 담당 직원을 선택합니다. Shift/Ctrl 클릭으로 여러 명을 고를 수 있습니다.
+3. 단순 상담은 **1:1 대화**, 파일 작업은 **업무** 또는 **검토**를 선택합니다.
+4. 요청과 완료 조건을 구체적으로 적어 업무카드를 만듭니다.
+5. **대표 승인**에서 범위를 확인해 승인합니다.
+6. **업무 현황**에서 실행, 결과, 실패와 재시도를 확인합니다.
+7. push나 배포는 프로젝트 실행 레시피를 등록한 뒤 별도의 정확한 명령 승인을 거칩니다.
 
-```powershell
-npm run build
-```
+## 데이터 위치
 
-## How To Use
+- 개발 실행: 저장소의 `.local-data/`
+- Electron 실행: Electron `userData/company-data-v1/`
+- 생성 자산: `public/company-assets/`
 
-1. Start the desktop app with `npm run desktop`.
-2. Enter a project title and request from the boss desk.
-3. Choose whether to assign the task to the whole team or a specific agent.
-4. Adjust each agent's model and reasoning effort if needed.
-5. Click **프로젝트 시작**.
-6. Watch logs and results in the lower panels.
-7. Add follow-up instructions to continue the same project.
-8. Use the round tabs to inspect earlier requests, results, and changed files.
-9. Click changed files or file-tree entries to preview text content.
-10. Add project notes from **프로젝트 컨텍스트** so future rounds receive stable project context.
-11. Use **참조 삽입** to add a file path into the next follow-up request.
-12. Retry failed/stopped rounds or rerun the selected target from the round result panel.
+`.local-data`, 로그, 임시 파일과 비밀 파일은 Git에서 제외됩니다.
 
-## Agent Settings
+## 안전 원칙
 
-Agent defaults live in:
+이 앱은 개인 컴퓨터의 로컬 데스크톱 용도입니다. 인터넷이나 사내망에 공개하지 마세요. 등록 프로젝트 밖에는 쓰지 않으며, 읽기 전용 대화의 셸은 꺼져 있습니다. 프로젝트 밖 파일은 턴별 scope token이 필요한 읽기 전용 도구로만 접근합니다. 네트워크가 필요한 push·배포는 일반 Codex 업무가 직접 실행하지 않고 승인된 실행 레시피만 서버가 수행합니다.
 
-```text
-config/agents.json
-```
-
-Each agent can define:
-
-- `id`
-- `name`
-- `roleLabel`
-- `model`
-- `reasoningEffort`
-- `enabled`
-- `runtimeEnabled`
-- `avatar`
-- `prompt`
-
-Only these agent IDs are executed by the current MVP:
-
-- `pm`
-- `developer`
-- `reviewer`
-
-Additional agents can exist in the config, but they should keep `runtimeEnabled: false` until the runtime supports them.
-
-## Instruction Editing
-
-The UI lets users edit PM, Developer, and Reviewer instructions from a settings modal.
-
-The app preserves the default instruction from `config/agents.json` as `defaultPrompt` in the client state, shows it to the user, and provides a default-restore button.
-
-Custom instructions are stored locally in browser localStorage and are sent to the server when a project or follow-up run starts.
-
-## Project Context
-
-Each project workspace can maintain local context:
-
-- File tree from the run workspace.
-- Project notes edited in the UI.
-- `PROJECT.md` written into the workspace.
-- File references inserted into follow-up requests.
-
-Project notes and a compact workspace file list are included in the prompt for later agent turns. This helps PM, Developer, and Reviewer keep project-specific constraints in view across multiple rounds.
-
-## File Preview
-
-The app exposes text-file preview through a workspace-scoped API:
-
-```text
-GET /api/runs/:runId/files?path=...
-```
-
-Safeguards:
-
-- Absolute paths are rejected.
-- Path traversal outside the run workspace is rejected.
-- Binary files are not rendered as text.
-- Files larger than the preview limit are not returned inline.
-- Deleted files are shown as deleted instead of fetched.
-
-The UI can also copy a file path or ask the local OS to open the file location.
-
-## Codex Integration
-
-Codex access is isolated in:
-
-```text
-server/codex-adapter.js
-```
-
-Current flow:
-
-1. Probe `codex app-server --help`.
-2. Probe `codex app-server generate-json-schema`.
-3. Log app-server availability in the run.
-4. Execute MVP turns with `codex exec`.
-
-The app-server boundary is explicit so the implementation can move to app-server turn execution later without using API keys or the OpenAI Agents SDK.
-
-## Data Storage
-
-When running in development, local generated data is written under the project folder:
-
-- `runs/`
-- `workspace/`
-- `assets/`
-
-Project workspaces may contain:
-
-- `REQUEST.md`
-- `PROJECT.md`
-- Files generated or modified by Codex runs
-
-When running through Electron, generated data is written under the Electron app data directory.
-
-Generated local data is ignored by Git.
-
-## Security And Usage Notice
-
-This app is intended for local desktop use only.
-
-- Do not bind the server to `0.0.0.0`.
-- Do not expose this dashboard or Codex app-server to the public internet.
-- Do not commit Codex auth files, access tokens, API keys, Authorization headers, run logs, generated workspaces, or private assets.
-- Do not point the app at folders you do not want local Codex to modify.
-- Long tasks, many agents, or high reasoning effort may consume ChatGPT/Codex plan limits quickly.
-- The usage panel shows tokens observed from local Codex run output. It is not a live remaining-plan quota.
-- File preview and file-location APIs are intended for local use only and are scoped to each run workspace.
-
-Ignored local data includes:
-
-- `.env`
-- `.env.*`
-- `.codex/`
-- `auth.json`
-- `runs/`
-- `workspace/`
-- `assets/`
-- `logs/`
-- `*.log`
-- `PLAN.md`
-
-## Technology Stack
-
-- Electron
-- Node.js
-- Express
-- React
-- Vite
-- Lucide React
-- Codex CLI
-- Server-Sent Events
-- Local JSON file storage
-
-## Repository Notes
-
-This is an unofficial local tool. It does not use OpenAI, ChatGPT, or Codex branding assets as product branding.
-
-Public repo checklist:
-
-- Commit source, config, public default assets, docs, and lockfile.
-- Do not commit generated runs or workspaces.
-- Do not commit local debug logs.
-- Do not commit private planning notes such as `PLAN.md`.
-- Review `docs/security-and-usage.md` before publishing.
+자세한 경계는 [보안 및 운영](docs/security-and-usage.md), 구조는 [아키텍처](docs/architecture.md), 이미지 출처와 사용 위치는 [자산](docs/assets.md)을 참고하세요.

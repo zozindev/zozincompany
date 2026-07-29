@@ -8,6 +8,8 @@ auth.json
 *secret*
 
 # Local generated data
+.local-data/
+coverage/
 PLAN.md
 docs/implementation-progress.md
 assets/

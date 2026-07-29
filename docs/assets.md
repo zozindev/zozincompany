@@ -1,39 +1,14 @@
-# Custom Office Assets
+# 이미지 자산
 
-zozincompany can load user-provided image assets from the local app data `assets` directory.
+현재 UI는 프로젝트에 포함된 실제 래스터 자산 두 개를 사용합니다.
 
-When running with `npm run desktop`, the directory is:
+| 파일 | 용도 |
+|---|---|
+| `public/company-assets/office/office-master.png` | 단일 층 픽셀 사무실 배경 |
+| `public/company-assets/employees/employee-roster.png` | 직원 상세 패널의 5×4, 총 20명 아틀라스 |
 
-```text
-%APPDATA%\zozincompany\assets
-```
+사무실 위의 작은 실시간 캐릭터는 직원별 색상과 액세서리를 사용하는 CSS 픽셀 스프라이트입니다. 이 방식은 상태 애니메이션과 실제 위치 이동을 가볍게 유지하고, 상세 패널에서는 생성된 고해상도 직원 아틀라스를 보여줍니다.
 
-Supported file names:
+두 PNG는 이 구현 과정에서 OpenAI 이미지 생성 도구로 새로 만들었습니다. 사무실 이미지는 사람이 없는 야간 한국 소프트웨어 회사의 대표실, 영업·경영지원, 회의실, 개발, 디자인·QA, 운영·서버 구역을 요청했습니다. 직원 이미지는 텍스트나 로고 없이 서로 다른 직무의 한국인 소프트웨어 회사 직원 정확히 20명을 5×4 배열로 요청했습니다.
 
-```text
-office-bg.png
-boss.png
-pm.png
-developer.png
-reviewer.png
-```
-
-Recommended formats:
-
-- `office-bg.png`: 1600x900 or larger background image.
-- `boss.png`: transparent PNG, square or portrait.
-- `pm.png`, `developer.png`, `reviewer.png`: transparent PNG character sprites.
-
-If a character asset is missing, the app uses the built-in pixel-art SVG fallback in `public/default-assets`.
-
-The bundled default assets are:
-
-```text
-public/default-assets/office-bg.svg
-public/default-assets/boss.svg
-public/default-assets/pm.svg
-public/default-assets/developer.svg
-public/default-assets/reviewer.svg
-```
-
-Do not put private screenshots, secrets, tokens, or client assets in a repository. User assets should stay local.
+이미지는 `image-rendering: pixelated`로 표시합니다. 교체할 때는 같은 파일 경로를 유지하고, 직원 아틀라스는 정확히 5열×4행과 투명 배경을 유지하세요.

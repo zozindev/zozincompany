@@ -1,48 +1,59 @@
-# Security And Usage Notice
+# 보안 및 운영
 
-zozincompany is a local-first dashboard for personal Codex workflow orchestration. It is not an official OpenAI or Codex product.
+## 로컬 경계
 
-## Defaults
+- HTTP 서버는 `127.0.0.1`에만 바인딩됩니다.
+- Electron은 시작할 때 24바이트 무작위 세션 토큰을 만들고 모든 `/api` 요청에 전달합니다.
+- 외부 Origin은 API에서 거부합니다.
+- Renderer는 Node 통합이 꺼져 있고 `contextIsolation`과 Chromium sandbox가 켜져 있습니다.
+- 외부 탐색은 `http`와 `https`만 OS 브라우저로 보냅니다.
 
-- The server binds to `127.0.0.1` by default.
-- The app does not require `OPENAI_API_KEY`.
-- The app does not use the OpenAI Agents SDK.
-- The app expects the user to already be logged in to local Codex with their own ChatGPT account.
-- Usage may count against the user's ChatGPT/Codex plan limits.
+이 경계는 개인용 로컬 앱을 전제로 합니다. 포트 포워딩, 프록시, 공개 호스팅은 지원하지 않습니다.
 
-## Do Not Commit
+## 파일 접근
 
-Never commit:
+- 일반 대화는 Codex `readOnly` permission profile로 실행되고 기본 셸 도구가 꺼집니다.
+- 승인된 파일 업무는 Codex `:workspace` 기반 permission profile로 실행되며 쓰기 루트는 등록 프로젝트 하나입니다.
+- 회사 파일 MCP는 목록, 텍스트 읽기, 파일명 검색, 텍스트 검색만 제공합니다. 쓰기 도구는 없습니다.
+- 모든 회사 파일 호출에는 턴마다 새로 발급되는 24바이트 scope token이 필요합니다. 토큰은 직원·업무 ID에 묶이고 턴 완료 시 폐기됩니다.
+- `.env`, 키·인증서, 토큰·시크릿 이름, Codex·SSH·클라우드 자격증명 경로는 민감 경로입니다.
+- 민감 경로는 대표의 별도 승인 후 30분 동안만 읽을 수 있습니다.
+- 텍스트 읽기는 1MB로 제한되고 파일명 검색은 결과 250개, 깊이 12로 제한됩니다.
 
-- Codex auth files.
-- API keys.
-- Access tokens.
-- Authorization headers.
-- `.env` files.
-- `runs/` logs.
-- Generated `workspace/` contents.
-- Private project outputs.
+쓰기 업무는 셸과 빌드 도구가 필요하므로, 업무 승인 시 등록 프로젝트의 민감 파일 경로를 내용 읽기 없이 스캔합니다. 발견된 경로는 각각 별도 승인 카드가 되고, 모두 승인되기 전에는 업무가 실행 대기열로 이동하지 않습니다. 프로젝트 밖 민감 경로는 대표 승인 화면에서 직원과 절대 경로를 지정해 요청할 수 있습니다.
 
-## Do Not Expose Publicly
+## 승인 경계
 
-Do not expose this app to the public internet. Remote access, multi-user auth, and production hardening are outside the Phase 1/2 MVP scope.
+업무카드 승인은 카드에 적힌 범위, 담당자, 프로젝트 쓰기를 허용합니다. 다음 항목은 그 승인에 포함되지 않습니다.
 
-## Workspace File Access
+- 등록되지 않은 폴더에 쓰기
+- 민감 파일 읽기
+- 범위 확장
+- push, 배포, 외부 서비스 변경
+- 네트워크가 필요한 명령
 
-The app can preview text files from a run workspace and can ask the local OS to open a file location.
+push·배포는 프로젝트에 정확한 명령과 작업 폴더를 실행 레시피로 저장한 뒤, 명령 스냅샷을 다시 승인해야 실행됩니다. 승인 후 레시피가 바뀌면 승인은 무효가 됩니다.
 
-- File preview accepts only relative paths inside the selected run workspace.
-- Absolute paths and `..` traversal outside the workspace are rejected.
-- Binary files are not rendered as text.
-- Oversized files are not returned inline.
-- Deleted files are reported as deleted instead of read from disk.
+## 실행 제한과 복구
 
-These APIs are safe only under the local desktop assumption. Do not expose them over a network.
+- Codex 턴은 회사 전체에서 최대 3개입니다.
+- 동일 직원은 동시에 두 업무를 수행하지 않습니다.
+- 같은 프로젝트의 쓰기 업무는 직렬화됩니다.
+- 개별 모드는 직원마다 독립 업무카드를 만듭니다.
+- 협업 모드는 지정 순서로 실행하며 앞 직원의 보고를 다음 직원에게 인계합니다.
+- 앱 재시작 시 실행 중이던 업무는 `interrupted`로 바뀌며 수동 재시도할 수 있습니다.
+- 승인 대기와 실행 대기 업무는 SQLite에 남습니다.
 
-## Project Notes
+## 자격증명과 로그
 
-Project notes are stored in the run JSON and written to `PROJECT.md` inside the generated workspace. Do not put private credentials, API keys, access tokens, or client secrets in project notes.
+조진컴퍼니는 `OPENAI_API_KEY`를 요구하거나 저장하지 않습니다. 시스템에 로그인된 Codex CLI를 사용하므로 사용량은 해당 계정의 Codex 한도에 반영될 수 있습니다.
 
-## Model Configuration
+다음은 저장소에 커밋하지 않습니다.
 
-Model names are examples and may vary by local Codex version, account, and plan. If a model is unsupported, change the agent's model to `default` or another locally supported model. Unsupported model names must not silently switch to OpenAI API calls.
+- `.env`와 모든 토큰·시크릿
+- Codex 인증 파일
+- `.local-data/`
+- 고객 프로젝트와 사내 문서
+- 실행 로그와 검증 임시 파일
+
+실행 명령 결과는 `authorization`, `api_key`, `token`, `secret` 형태의 값을 마스킹한 뒤 승인 기록에 저장합니다.

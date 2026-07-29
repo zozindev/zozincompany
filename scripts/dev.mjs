@@ -1,48 +1,32 @@
 import { spawn } from "node:child_process";
-import net from "node:net";
 
-const commands = [
-  ["server", "node", ["server/index.js"]],
-  ["client", "node", ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--strictPort"]]
-];
-
-async function assertPortFree(port) {
-  await new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", () => {
-      reject(new Error(`Port ${port} is already in use. Stop the existing process and run npm run dev again.`));
-    });
-    server.once("listening", () => {
-      server.close(resolve);
-    });
-    server.listen(port, "127.0.0.1");
-  });
-}
-
-await assertPortFree(4317);
-await assertPortFree(5173);
-
-const children = commands.map(([name, command, args]) => {
+function run(command, args) {
   const child = spawn(command, args, {
     stdio: "inherit",
-    env: { ...process.env, FORCE_COLOR: "1" }
+    windowsHide: true,
+    shell: process.platform === "win32"
   });
-
   child.on("exit", (code) => {
-    if (code && code !== 0) {
-      console.error(`${name} exited with code ${code}`);
-      process.exitCode = code;
-    }
+    if (code && !shuttingDown) process.exitCode = code;
   });
-
   return child;
-});
-
-function stop() {
-  for (const child of children) {
-    if (!child.killed) child.kill("SIGTERM");
-  }
 }
 
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
+let shuttingDown = false;
+const build = run("npm.cmd", ["run", "build:main"]);
+await new Promise((resolve, reject) => {
+  build.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("main build failed"))));
+});
+
+const server = run("node", ["dist/main/server/index.js"]);
+const client = run("npm.cmd", ["run", "dev:client"]);
+
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  server.kill();
+  client.kill();
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
